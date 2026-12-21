@@ -1,0 +1,19 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {Store,previewEntries}=require('../app/store.cjs');
+function today(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
+test('new installations have no preset password; password verification works',()=>{
+ const s=new Store(':memory:');try{assert.equal(s.getSetting('password'),'');const password=require('node:crypto').randomBytes(20).toString('hex');s.setPassword(password);assert(s.verify(password));assert(!s.verify('invalid'));assert(!s.getSetting('password').includes(password));}finally{s.close();}
+});
+test('diary saves today and rejects future dates',()=>{
+ const s=new Store(':memory:');try{const e={date:today(),title:'',tags:'',done:'',thoughts:'',flow:'',free:'A sample entry'};s.save(e);assert.equal(s.get(e.date).free,e.free);assert.throws(()=>s.save({...e,date:'9999-12-31'}),/未来/);assert.equal(s.list().length,1);}finally{s.close();}
+});
+test('future tasks are ordered and completion is reversible',()=>{
+ const s=new Store(':memory:');try{const a=s.addTask('2099-01-01','Sample task'),b=s.addTask('2099-01-01','Another sample');assert.equal(a.position,1);assert.equal(b.position,2);s.updateTask(a.id,{completed:true});assert.equal(s.listTasks(a.date)[0].completed,1);s.updateTask(a.id,{completed:false,text:'Edited task'});assert.equal(s.listTasks(a.date)[0].completed,0);assert.equal(s.listTasks(a.date)[0].text,'Edited task');assert.equal(s.listTasks(a.date).length,2);assert.equal(s.listTasks('2099-01-02').length,0);}finally{s.close();}
+});
+test('diary trash is reversible and excluded from retrieval',()=>{
+ const s=new Store(':memory:');try{const e={date:today(),title:'',tags:'',done:'',thoughts:'',flow:'',free:'Sample'};s.save(e);s.trash(e.date);assert.equal(s.list().length,0);assert.equal(previewEntries(s.list(),'question','search','','').selected.length,0);s.trash(e.date,true);assert.equal(s.get(e.date).free,e.free);}finally{s.close();}
+});
+test('AI can preview scoped records even with no keyword match',()=>{
+ const rows=[{date:'2025-01-01',title:'',tags:'',free:'A sample entry about walking'}];const p=previewEntries(rows,'unrelated question','search','','');assert(p.fallback);assert.equal(p.selected.length,1);assert.equal(previewEntries(rows,'question','search','2025-02-01','2025-02-02').selected.length,0);assert.throws(()=>previewEntries(rows,'question','search','2025-03-01','2025-02-01'),/开始日期/);
+});

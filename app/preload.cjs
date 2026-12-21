@@ -1,0 +1,3 @@
+const {contextBridge,ipcRenderer}=require('electron');
+contextBridge.exposeInMainWorld('dairy',Object.fromEntries(['status','setup','unlock','lock','list','get','save','trash','settings','configure','password','backup','export','preview','ask','cancel','openData','closeReady','taskList','taskAdd','taskUpdate'].map(k=>[k,(...args)=>ipcRenderer.invoke('dairy:'+k,...args)])));
+contextBridge.exposeInMainWorld('lifecycle',{onClosing:fn=>ipcRenderer.on('dairy:closing',()=>fn())});

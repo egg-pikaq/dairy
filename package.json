@@ -1,0 +1,14 @@
+{
+  "name": "dairy-desktop",
+  "version": "1.0.0",
+  "description": "Local-first desktop diary, weekly tasks and DeepSeek-assisted recall",
+  "main": "app/main.cjs",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/*.test.cjs",
+    "check": "node --check app/main.cjs && node --check app/store.cjs && node --check app/preload.cjs && node --check app/ui/app.js && node --check app/ui/tasks.js"
+  },
+  "engines": {"node": ">=24"},
+  "devDependencies": {"electron": "45.8.2"}
+}
