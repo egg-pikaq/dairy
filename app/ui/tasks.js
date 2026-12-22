@@ -13,7 +13,7 @@ async function flushTaskChanges(){
  await taskQueue;
 }
 function taskRow(task,index){
- const row=document.createElement('div');row.className='task-row';row.classList.toggle('completed',!!task.completed);row.dataset.taskId=task.id;
+ const row=document.createElement('div');row.className='task-row';row.classList.toggle('completed',!!task.completed);row.dataset.taskId=task.id;row.classList.toggle('carried',!!task.origin_date);
  const check=document.createElement('input');check.type='checkbox';check.className='task-check';check.checked=!!task.completed;check.setAttribute('aria-label','标记任务完成或恢复：'+task.text);
  const number=document.createElement('span');number.className='task-number';number.textContent=(index+1)+'）';
  const text=document.createElement('input');text.type='text';text.className='task-text';text.value=task.text;text.maxLength=4000;text.setAttribute('aria-label','任务 '+(index+1));
@@ -30,7 +30,7 @@ function taskRow(task,index){
   }catch(e){if(pendingEdit&&!taskEdits.has(task.id))taskEdits.set(task.id,pendingEdit);throw e;}
   finally{remove.disabled=false;text.disabled=false;check.disabled=false;}
  });
- row.append(check,number,text,remove);return row;
+ row.append(check,number,text);if(task.origin_date){const badge=document.createElement('span');badge.className='task-origin';badge.textContent='延续自 '+task.origin_date.slice(5);badge.title='最初计划日期：'+task.origin_date;row.append(badge);}row.append(remove);return row;
 }
 async function addTaskFromForm(form,focus=true){
  if(form.saving)return form.saving;

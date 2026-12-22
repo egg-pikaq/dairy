@@ -13,6 +13,8 @@ class Store {
    CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY,date TEXT NOT NULL,text TEXT NOT NULL,completed INTEGER NOT NULL DEFAULT 0,position INTEGER NOT NULL,updated TEXT NOT NULL);
    CREATE INDEX IF NOT EXISTS tasks_by_date ON tasks(date,position);`);
+  if(!this.db.prepare('PRAGMA table_info(tasks)').all().some(c=>c.name==='origin_date'))this.db.exec("ALTER TABLE tasks ADD COLUMN origin_date TEXT NOT NULL DEFAULT ''");
+  this.db.exec('CREATE INDEX IF NOT EXISTS tasks_pending_date ON tasks(completed,date)');
  }
  getSetting(k,fallback='') { return this.db.prepare('SELECT value FROM settings WHERE key=?').get(k)?.value ?? fallback; }
  setting(k,v) { this.db.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run(k,String(v)); }
@@ -25,10 +27,16 @@ class Store {
   const updated=new Date().toISOString(); this.db.prepare(`INSERT INTO entries(date,${fields.join(',')},updated) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(date) DO UPDATE SET ${fields.map(f=>`${f}=excluded.${f}`).join(',')},updated=excluded.updated`).run(e.date,...vals,updated); return this.get(e.date);
  }
  trash(date,restore=false) { if(!validDate(date)) throw Error('日期无效'); this.db.prepare('UPDATE entries SET deleted=?,updated=? WHERE date=?').run(restore?0:1,new Date().toISOString(),date); }
- listTasks(from,to=from){if(!validDate(from)||!validDate(to)||from>to)throw Error('任务日期无效');return this.db.prepare('SELECT * FROM tasks WHERE date>=? AND date<=? ORDER BY date,position,id').all(from,to);}
- addTask(date,text){if(!validDate(date))throw Error('任务日期无效');if(typeof text!=='string'||!text.trim()||text.length>4000)throw Error('任务需要填写内容，最多 4000 字');const id=crypto.randomUUID();const position=this.db.prepare('SELECT COALESCE(MAX(position),0)+1 AS n FROM tasks WHERE date=?').get(date).n;this.db.prepare('INSERT INTO tasks VALUES(?,?,?,0,?,?)').run(id,date,text.trim(),position,new Date().toISOString());return this.db.prepare('SELECT * FROM tasks WHERE id=?').get(id);}
+ listTasks(from,to=from){if(!validDate(from)||!validDate(to)||from>to)throw Error('任务日期无效');this.rolloverTasks();return this.db.prepare("SELECT * FROM tasks WHERE date>=? AND date<=? ORDER BY date,CASE WHEN origin_date<>'' THEN 0 ELSE 1 END,position,id").all(from,to);}
+ addTask(date,text){if(!validDate(date))throw Error('任务日期无效');if(typeof text!=='string'||!text.trim()||text.length>4000)throw Error('任务需要填写内容，最多 4000 字');const id=crypto.randomUUID();const position=this.db.prepare('SELECT COALESCE(MAX(position),0)+1 AS n FROM tasks WHERE date=?').get(date).n;this.db.prepare('INSERT INTO tasks(id,date,text,completed,position,updated) VALUES(?,?,?,0,?,?)').run(id,date,text.trim(),position,new Date().toISOString());return this.db.prepare('SELECT * FROM tasks WHERE id=?').get(id);}
  updateTask(id,patch){if(typeof id!=='string'||!patch||typeof patch!=='object')throw Error('任务格式无效');const task=this.db.prepare('SELECT * FROM tasks WHERE id=?').get(id);if(!task)throw Error('任务不存在');if(patch.text!==undefined){if(typeof patch.text!=='string'||!patch.text.trim()||patch.text.length>4000)throw Error('任务需要填写内容，最多 4000 字');task.text=patch.text.trim();}if(patch.completed!==undefined){if(typeof patch.completed!=='boolean')throw Error('任务状态无效');task.completed=patch.completed?1:0;}this.db.prepare('UPDATE tasks SET text=?,completed=?,updated=? WHERE id=?').run(task.text,task.completed,new Date().toISOString(),id);return this.db.prepare('SELECT * FROM tasks WHERE id=?').get(id);}
  backup(force=false) { const dir=path.join(this.root,'backups'); fs.mkdirSync(dir,{recursive:true}); const day=new Date().toISOString().slice(0,10); const dest=path.join(dir,force?`manual-${Date.now()}.sqlite`:`daily-${day}.sqlite`); if(!fs.existsSync(dest)) this.db.exec(`VACUUM INTO '${dest.replaceAll("'","''")}'`); const daily=fs.readdirSync(dir).filter(x=>x.startsWith('daily-')).sort().reverse(); for(const x of daily.slice(30)) fs.unlinkSync(path.join(dir,x)); return dest; }
+ rolloverTasks(day=localToday()){
+  if(!validDate(day))throw Error('任务日期无效');
+  if(!this.db.prepare('SELECT 1 FROM tasks WHERE completed=0 AND date<? LIMIT 1').get(day))return 0;
+  this.db.exec('BEGIN IMMEDIATE');
+  try{const rows=this.db.prepare('SELECT * FROM tasks WHERE completed=0 AND date<? ORDER BY date,position,id').all(day);let position=this.db.prepare('SELECT COALESCE(MAX(position),0) AS n FROM tasks WHERE date=?').get(day).n;const move=this.db.prepare("UPDATE tasks SET origin_date=CASE WHEN origin_date='' THEN date ELSE origin_date END,date=?,position=?,updated=? WHERE id=?");const now=new Date().toISOString();for(const task of rows)move.run(day,++position,now,task.id);this.db.exec('COMMIT');return rows.length;}catch(e){this.db.exec('ROLLBACK');throw e;}
+ }
  deleteTask(id){if(typeof id!=='string'||!id||id.length>100)throw Error('任务编号无效');return this.db.prepare('DELETE FROM tasks WHERE id=?').run(id).changes>0;}
  close() { this.db.close(); }
 }

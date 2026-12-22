@@ -2,6 +2,18 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const {Store,previewEntries}=require('../app/store.cjs');
 const {taskSnapshot,dayString}=require('../app/widget-model.cjs');
+test('rollover moves only unfinished tasks, stays idempotent, and preserves original date',()=>{
+ const s=new Store(':memory:');try{
+  const a=s.addTask('2098-12-31','Unfinished'),b=s.addTask('2098-12-31','Finished');s.updateTask(b.id,{completed:true});const planned=s.addTask('2099-01-01','Planned');
+  assert.equal(s.rolloverTasks('2099-01-01'),1);assert.equal(s.rolloverTasks('2099-01-01'),0);
+  const carried=s.listTasks('2099-01-01');assert.equal(carried[0].id,a.id);assert.equal(carried[0].origin_date,'2098-12-31');assert.equal(carried.length,2);assert.equal(s.listTasks('2098-12-31')[0].id,b.id);
+  assert.equal(s.rolloverTasks('2099-01-05'),2);const next=s.listTasks('2099-01-05');assert.equal(next.find(t=>t.id===a.id).origin_date,'2098-12-31');assert.equal(next.find(t=>t.id===planned.id).origin_date,'2099-01-01');assert.equal(s.db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n,3);
+  s.updateTask(a.id,{completed:true});assert.equal(s.rolloverTasks('2099-01-06'),1);assert.equal(s.listTasks('2099-01-05').find(t=>t.id===a.id).completed,1);
+ }finally{s.close();}
+});
+test('reading today automatically catches up overdue tasks after an offline interval',()=>{
+ const s=new Store(':memory:');try{const overdue=s.addTask('2000-01-01','Old task');const value=taskSnapshot(s);assert.equal(value.tasks[0].carriedFrom,'2000-01-01');assert.equal(s.listTasks(today())[0].id,overdue.id);assert.equal(taskSnapshot(s).total,1);assert.equal(s.listTasks('2000-01-01').length,0);}finally{s.close();}
+});
 test('task deletion removes completed or unfinished tasks without affecting other dates',()=>{
  const s=new Store(':memory:');try{const a=s.addTask(today(),'First'),b=s.addTask(today(),'Second'),future=s.addTask('2099-01-01','Future');s.updateTask(a.id,{completed:true});assert(s.deleteTask(a.id));assert.equal(s.listTasks(today()).length,1);assert(s.deleteTask(b.id));assert.equal(s.listTasks(today()).length,0);assert.equal(s.listTasks(future.date).length,1);assert(!s.deleteTask(a.id));assert.throws(()=>s.deleteTask(''),/编号/);}finally{s.close();}
 });
