@@ -20,7 +20,17 @@ function taskRow(task,index){
  text.oninput=()=>{taskEdits.set(task.id,{value:text.value,input:text});text.classList.add('unsaved');clearTimeout(taskEditTimer);taskEditTimer=setTimeout(()=>flushTaskChanges().catch(e=>toast(e.message)),600);};
  text.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();row.parentElement.querySelector('.task-new-input')?.focus();}};
  check.onchange=safe(async()=>{check.disabled=true;const target=check.checked;try{await taskWork(()=>call('taskUpdate',task.id,{completed:target}));row.classList.toggle('completed',target);task.completed=target?1:0;}catch(e){check.checked=!target;throw e;}finally{check.disabled=false;}});
- row.append(check,number,text);return row;
+ const remove=document.createElement('button');remove.type='button';remove.className='task-delete';remove.title='删除任务';remove.setAttribute('aria-label','删除任务：'+task.text);
+ remove.innerHTML='<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg>';
+ remove.onclick=safe(async()=>{
+  const pendingEdit=taskEdits.get(task.id);taskEdits.delete(task.id);remove.disabled=true;text.disabled=true;check.disabled=true;
+  try{
+   await taskWork(()=>call('taskDelete',task.id));
+   for(const match of document.querySelectorAll('.task-row'))if(match.dataset.taskId===task.id){const container=match.parentElement;match.remove();const rows=[...container.querySelectorAll('.task-row')];rows.forEach((r,i)=>{r.querySelector('.task-number').textContent=(i+1)+'）';r.querySelector('.task-text').setAttribute('aria-label','任务 '+(i+1));});const next=container.querySelector('.task-add-form .task-number');if(next)next.textContent=(rows.length+1)+'）';}
+  }catch(e){if(pendingEdit&&!taskEdits.has(task.id))taskEdits.set(task.id,pendingEdit);throw e;}
+  finally{remove.disabled=false;text.disabled=false;check.disabled=false;}
+ });
+ row.append(check,number,text,remove);return row;
 }
 async function addTaskFromForm(form,focus=true){
  if(form.saving)return form.saving;

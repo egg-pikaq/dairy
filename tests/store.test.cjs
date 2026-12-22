@@ -1,6 +1,13 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const {Store,previewEntries}=require('../app/store.cjs');
+const {taskSnapshot,dayString}=require('../app/widget-model.cjs');
+test('task deletion removes completed or unfinished tasks without affecting other dates',()=>{
+ const s=new Store(':memory:');try{const a=s.addTask(today(),'First'),b=s.addTask(today(),'Second'),future=s.addTask('2099-01-01','Future');s.updateTask(a.id,{completed:true});assert(s.deleteTask(a.id));assert.equal(s.listTasks(today()).length,1);assert(s.deleteTask(b.id));assert.equal(s.listTasks(today()).length,0);assert.equal(s.listTasks(future.date).length,1);assert(!s.deleteTask(a.id));assert.throws(()=>s.deleteTask(''),/编号/);}finally{s.close();}
+});
+test('desktop snapshot excludes future tasks but retains all completed tasks',()=>{
+ const s=new Store(':memory:');try{assert.equal(taskSnapshot(s).total,0);const a=s.addTask(dayString(),'Today');s.addTask('2099-01-01','Future');s.updateTask(a.id,{completed:true});const snapshot=taskSnapshot(s);assert.equal(snapshot.total,1);assert.equal(snapshot.completed,1);assert.equal(snapshot.tasks[0].text,'Today');assert(!('id' in snapshot.tasks[0]));s.deleteTask(a.id);assert.equal(taskSnapshot(s).total,0);}finally{s.close();}
+});
 function today(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
 test('new installations have no preset password; password verification works',()=>{
  const s=new Store(':memory:');try{assert.equal(s.getSetting('password'),'');const password=require('node:crypto').randomBytes(20).toString('hex');s.setPassword(password);assert(s.verify(password));assert(!s.verify('invalid'));assert(!s.getSetting('password').includes(password));}finally{s.close();}

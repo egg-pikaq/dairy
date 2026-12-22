@@ -6,6 +6,7 @@
   "license": "UNLICENSED",
   "scripts": {
     "start": "electron .",
+    "build:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File build-windows.ps1",
     "test": "node --test tests/*.test.cjs",
     "check": "node --check app/main.cjs && node --check app/store.cjs && node --check app/preload.cjs && node --check app/ui/app.js && node --check app/ui/tasks.js"
   },

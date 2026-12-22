@@ -33,4 +33,6 @@ build/
 coverage/
 .DS_Store
 Thumbs.db
+*.exe
+*.pdb
 desktop.ini
